@@ -1,27 +1,22 @@
 import streamlit as st
 import pandas as pd
+import plotly.express as px
 from snowflake.snowpark import Session
 
-# -------------------------------------------------------
-# PAGE CONFIG
-# -------------------------------------------------------
-
-st.set_page_config(
-    page_title="Healthcare Analytics Dashboard",
-    layout="wide"
-)
+st.set_page_config(page_title="Healthcare Analytics Dashboard", layout="wide")
 
 st.title("🏥 Healthcare Analytics Dashboard")
-st.markdown("Snowflake Medallion Architecture: **Bronze → Silver → Gold**")
+st.subheader("Snowflake Medallion Architecture: Bronze → Silver → Gold")
 
-# -------------------------------------------------------
-# SNOWFLAKE CONNECTION USING SECRETS
-# -------------------------------------------------------
+# -----------------------------
+# SNOWFLAKE CONNECTION
+# -----------------------------
 
 connection_parameters = {
     "account": st.secrets["snowflake"]["account"],
     "user": st.secrets["snowflake"]["user"],
     "password": st.secrets["snowflake"]["password"],
+    "role": st.secrets["snowflake"]["role"],
     "warehouse": st.secrets["snowflake"]["warehouse"],
     "database": st.secrets["snowflake"]["database"],
     "schema": st.secrets["snowflake"]["schema"]
@@ -29,218 +24,199 @@ connection_parameters = {
 
 session = Session.builder.configs(connection_parameters).create()
 
-# -------------------------------------------------------
-# LOAD GOLD LAYER DATA
-# -------------------------------------------------------
 
-@st.cache_data
-def load_data():
+# -----------------------------
+# LOAD DATA
+# -----------------------------
 
-    kpi = session.sql("SELECT * FROM GOLD.EXECUTIVE_KPIS").to_pandas()
-    revenue_dept = session.sql("SELECT * FROM GOLD.REVENUE_BY_DEPARTMENT").to_pandas()
-    hospital_perf = session.sql("SELECT * FROM GOLD.HOSPITAL_PERFORMANCE").to_pandas()
-    doctor_perf = session.sql("SELECT * FROM GOLD.DOCTOR_PERFORMANCE").to_pandas()
-    top_doctors = session.sql("SELECT * FROM GOLD.TOP_DOCTORS").to_pandas()
-    city_dist = session.sql("SELECT * FROM GOLD.CITY_PATIENT_DISTRIBUTION").to_pandas()
-    readmission = session.sql("SELECT * FROM GOLD.READMISSION_ANALYSIS").to_pandas()
-    monthly_rev = session.sql("SELECT * FROM GOLD.MONTHLY_REVENUE").to_pandas()
-    avg_stay = session.sql("SELECT * FROM GOLD.AVG_STAY_BY_HOSPITAL").to_pandas()
-    age_group = session.sql("SELECT * FROM GOLD.AGE_GROUP_ANALYSIS").to_pandas()
+kpi = session.sql("SELECT * FROM GOLD.EXECUTIVE_KPIS").to_pandas()
+revenue_dept = session.sql("SELECT * FROM GOLD.REVENUE_BY_DEPARTMENT").to_pandas()
+hospital_perf = session.sql("SELECT * FROM GOLD.HOSPITAL_PERFORMANCE").to_pandas()
+doctor_perf = session.sql("SELECT * FROM GOLD.DOCTOR_PERFORMANCE").to_pandas()
+top_doctors = session.sql("SELECT * FROM GOLD.TOP_DOCTORS").to_pandas()
+city_dist = session.sql("SELECT * FROM GOLD.CITY_PATIENT_DISTRIBUTION").to_pandas()
+readmission = session.sql("SELECT * FROM GOLD.READMISSION_ANALYSIS").to_pandas()
+monthly_revenue = session.sql("SELECT * FROM GOLD.MONTHLY_REVENUE").to_pandas()
+avg_stay = session.sql("SELECT * FROM GOLD.AVG_STAY_BY_HOSPITAL").to_pandas()
+age_group = session.sql("SELECT * FROM GOLD.AGE_GROUP_ANALYSIS").to_pandas()
 
-    return (
-        kpi,
+# -----------------------------
+# SIDEBAR
+# -----------------------------
+
+st.sidebar.title("Navigation")
+
+page = st.sidebar.radio(
+    "Select Page",
+    [
+        "Executive Dashboard",
+        "Revenue Analysis",
+        "Doctor Performance",
+        "Hospital Performance",
+        "Patient Analysis"
+    ]
+)
+
+# -----------------------------
+# EXECUTIVE DASHBOARD
+# -----------------------------
+
+if page == "Executive Dashboard":
+
+    col1, col2, col3, col4, col5 = st.columns(5)
+
+    col1.metric("Total Revenue", f"${kpi['TOTAL_REVENUE'][0]:,.0f}")
+    col2.metric("Total Patients", kpi["TOTAL_PATIENTS"][0])
+    col3.metric("Total Doctors", kpi["TOTAL_DOCTORS"][0])
+    col4.metric("Total Hospitals", kpi["TOTAL_HOSPITALS"][0])
+    col5.metric("Avg Stay", round(kpi["AVG_PATIENT_STAY"][0],2))
+
+    st.divider()
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+
+        fig = px.line(
+            monthly_revenue,
+            x="MONTH",
+            y="REVENUE",
+            title="Monthly Revenue Trend",
+            markers=True,
+            color_discrete_sequence=["cyan"]
+        )
+
+        st.plotly_chart(fig, use_container_width=True)
+
+    with col2:
+
+        fig = px.pie(
+            revenue_dept,
+            names="SPECIALIZATION",
+            values="TOTAL_REVENUE",
+            title="Revenue by Department"
+        )
+
+        st.plotly_chart(fig, use_container_width=True)
+
+
+# -----------------------------
+# REVENUE ANALYSIS
+# -----------------------------
+
+if page == "Revenue Analysis":
+
+    st.subheader("Revenue by Department")
+
+    fig = px.bar(
         revenue_dept,
-        hospital_perf,
-        doctor_perf,
-        top_doctors,
-        city_dist,
-        readmission,
-        monthly_rev,
-        avg_stay,
-        age_group
+        x="SPECIALIZATION",
+        y="TOTAL_REVENUE",
+        color="TOTAL_REVENUE",
+        color_continuous_scale="viridis"
     )
 
+    st.plotly_chart(fig, use_container_width=True)
 
-(
-    kpi,
-    revenue_dept,
-    hospital_perf,
-    doctor_perf,
-    top_doctors,
-    city_dist,
-    readmission,
-    monthly_rev,
-    avg_stay,
-    age_group
-) = load_data()
 
-# -------------------------------------------------------
-# SIDEBAR FILTERS
-# -------------------------------------------------------
-
-st.sidebar.header("🔎 Filters")
-
-city_filter = st.sidebar.multiselect(
-    "Select City",
-    city_dist["CITY"].unique()
-)
-
-hospital_filter = st.sidebar.multiselect(
-    "Select Hospital",
-    hospital_perf["HOSPITAL_NAME"].unique()
-)
-
-doctor_filter = st.sidebar.multiselect(
-    "Select Doctor",
-    doctor_perf["DOCTOR_NAME"].unique()
-)
-
-# -------------------------------------------------------
-# EXECUTIVE KPIs
-# -------------------------------------------------------
-
-st.subheader("📊 Executive KPIs")
-
-col1, col2, col3, col4, col5 = st.columns(5)
-
-col1.metric("Total Revenue", f"${kpi['TOTAL_REVENUE'][0]:,.0f}")
-col2.metric("Total Patients", kpi["TOTAL_PATIENTS"][0])
-col3.metric("Total Doctors", kpi["TOTAL_DOCTORS"][0])
-col4.metric("Total Hospitals", kpi["TOTAL_HOSPITALS"][0])
-col5.metric("Avg Stay (Days)", round(kpi["AVG_PATIENT_STAY"][0], 2))
-
-st.divider()
-
-# -------------------------------------------------------
-# MONTHLY REVENUE TREND
-# -------------------------------------------------------
-
-st.subheader("📈 Monthly Revenue Trend")
-
-monthly_rev["MONTH"] = pd.to_datetime(monthly_rev["MONTH"])
-
-st.line_chart(
-    monthly_rev.set_index("MONTH")["REVENUE"]
-)
-
-# -------------------------------------------------------
-# REVENUE BY DEPARTMENT
-# -------------------------------------------------------
-
-st.subheader("💰 Revenue by Department")
-
-st.bar_chart(
-    revenue_dept.set_index("SPECIALIZATION")["TOTAL_REVENUE"]
-)
-
-# -------------------------------------------------------
-# HOSPITAL PERFORMANCE
-# -------------------------------------------------------
-
-st.subheader("🏥 Hospital Performance")
-
-filtered_hospital = hospital_perf
-
-if hospital_filter:
-    filtered_hospital = filtered_hospital[
-        filtered_hospital["HOSPITAL_NAME"].isin(hospital_filter)
-    ]
-
-st.bar_chart(
-    filtered_hospital.set_index("HOSPITAL_NAME")["HOSPITAL_REVENUE"]
-)
-
-st.dataframe(filtered_hospital)
-
-# -------------------------------------------------------
+# -----------------------------
 # DOCTOR PERFORMANCE
-# -------------------------------------------------------
+# -----------------------------
 
-st.subheader("👨‍⚕️ Doctor Performance")
+if page == "Doctor Performance":
 
-filtered_doctor = doctor_perf
+    st.subheader("Doctor Performance")
 
-if doctor_filter:
-    filtered_doctor = filtered_doctor[
-        filtered_doctor["DOCTOR_NAME"].isin(doctor_filter)
-    ]
+    fig = px.bar(
+        doctor_perf,
+        x="DOCTOR_NAME",
+        y="REVENUE_GENERATED",
+        color="SPECIALIZATION",
+        title="Revenue Generated by Doctors"
+    )
 
-st.bar_chart(
-    filtered_doctor.set_index("DOCTOR_NAME")["REVENUE_GENERATED"]
-)
+    st.plotly_chart(fig, use_container_width=True)
 
-st.dataframe(filtered_doctor)
+    st.subheader("Top Doctors")
 
-# -------------------------------------------------------
-# TOP DOCTORS
-# -------------------------------------------------------
+    fig = px.bar(
+        top_doctors,
+        x="DOCTOR_NAME",
+        y="REVENUE",
+        color="SPECIALIZATION"
+    )
 
-st.subheader("⭐ Top Doctors by Revenue")
+    st.plotly_chart(fig, use_container_width=True)
 
-st.bar_chart(
-    top_doctors.set_index("DOCTOR_NAME")["REVENUE"]
-)
 
-st.dataframe(top_doctors)
+# -----------------------------
+# HOSPITAL PERFORMANCE
+# -----------------------------
 
-# -------------------------------------------------------
-# CITY PATIENT DISTRIBUTION
-# -------------------------------------------------------
+if page == "Hospital Performance":
 
-st.subheader("🌍 City Patient Distribution")
+    st.subheader("Hospital Revenue")
 
-filtered_city = city_dist
+    fig = px.bar(
+        hospital_perf,
+        x="HOSPITAL_NAME",
+        y="HOSPITAL_REVENUE",
+        color="CITY",
+        title="Hospital Revenue Comparison"
+    )
 
-if city_filter:
-    filtered_city = filtered_city[
-        filtered_city["CITY"].isin(city_filter)
-    ]
+    st.plotly_chart(fig, use_container_width=True)
 
-st.bar_chart(
-    filtered_city.set_index("CITY")["TOTAL_PATIENTS"]
-)
+    st.subheader("Average Stay by Hospital")
 
-st.dataframe(filtered_city)
+    fig = px.bar(
+        avg_stay,
+        x="HOSPITAL_NAME",
+        y="AVG_STAY",
+        color="AVG_STAY"
+    )
 
-# -------------------------------------------------------
-# READMISSION ANALYSIS
-# -------------------------------------------------------
+    st.plotly_chart(fig, use_container_width=True)
 
-st.subheader("🔁 Hospital Readmission Rate")
 
-st.bar_chart(
-    readmission.set_index("HOSPITAL_NAME")["READMISSION_RATE"]
-)
+# -----------------------------
+# PATIENT ANALYSIS
+# -----------------------------
 
-st.dataframe(readmission)
+if page == "Patient Analysis":
 
-# -------------------------------------------------------
-# AGE GROUP ANALYSIS
-# -------------------------------------------------------
+    col1, col2 = st.columns(2)
 
-st.subheader("👥 Patient Age Group Distribution")
+    with col1:
 
-st.bar_chart(
-    age_group.set_index("AGE_GROUP")["PATIENT_COUNT"]
-)
+        fig = px.bar(
+            city_dist,
+            x="CITY",
+            y="TOTAL_PATIENTS",
+            color="TOTAL_PATIENTS",
+            title="City Patient Distribution"
+        )
 
-st.dataframe(age_group)
+        st.plotly_chart(fig, use_container_width=True)
 
-# -------------------------------------------------------
-# AVERAGE STAY BY HOSPITAL
-# -------------------------------------------------------
+    with col2:
 
-st.subheader("🛏 Average Length of Stay")
+        fig = px.pie(
+            age_group,
+            names="AGE_GROUP",
+            values="PATIENT_COUNT",
+            title="Age Group Distribution"
+        )
 
-st.bar_chart(
-    avg_stay.set_index("HOSPITAL_NAME")["AVG_STAY"]
-)
+        st.plotly_chart(fig, use_container_width=True)
 
-st.dataframe(avg_stay)
+    st.subheader("Readmission Rate")
 
-# -------------------------------------------------------
-# FOOTER
-# -------------------------------------------------------
+    fig = px.bar(
+        readmission,
+        x="HOSPITAL_NAME",
+        y="READMISSION_RATE",
+        color="READMISSION_RATE"
+    )
 
-st.markdown("---")
-st.caption("Healthcare Analytics Dashboard | Snowflake + Streamlit + GitHub Deployment")
+    st.plotly_chart(fig, use_container_width=True)
